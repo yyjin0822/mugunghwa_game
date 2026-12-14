@@ -216,26 +216,21 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		case MY_IOCTL_CMD_GET_DIST:
 			printk("devtest: MY_IOCTL_CMD_GET_DIST\n");
-			// echo_done를 0으로 초기화 및 기타 변수 초기화 (구현 필요)
 			echo_done = 0;
 			echo_edge_count = 0;
 
-			// 10us 이상 트리거 신호를 high로 유지한 후 low로 전환 (구현 필요)
 			hcsr04_trig_high();
 			usleep_range(10,20);
 			hcsr04_trig_low();
 
-			// Interruptible sleep 상태에서 echo_done가 0이 아닌 경우까지 대기
 			printk("devtest: waiting event\n");
 
 			long wait_result = wait_event_interruptible_timeout(my_waitqueue, echo_done != 0, msecs_to_jiffies(100));
 			if(wait_result < 0) { return -ERESTARTSYS; }
 			if(wait_result == 0) { return -ETIMEDOUT; }
 
-			// 인터럽트 핸들러에서 echo_done를 1로 설정하고 wake_up_interruptible(&my_waitqueue);를 호출하면 깨어남
 			printk("devtest: awoken!\n");
 
-			// 측정된 값을 사용자 공간으로 복사 (구현 필요)
 			dist_cm = dist_us / 58;
 			if(copy_to_user((int *)arg, &dist_cm, sizeof(int))) {
 				return -EFAULT;
@@ -301,10 +296,8 @@ static const struct file_operations my_fops = {
 static ktime_t start_time, end_time;
 irqreturn_t hcsr04_isr(int irq, void *dev_id)
 {
-	// 인터럽트 발생 시 echo_edge_count를 1 증가시킴
 	echo_edge_count ++; 
 
-	// echo_edge_count를 보고 rising edge인지 falling edge인지 판단하고, 측정 시작/종료 및 거리 계산 수행 (구현 필요)
 	if(echo_edge_count == 1) { 
 		start_time = ktime_get() / 1000;
 		printk("devtest: %lld\n", start_time );
@@ -319,8 +312,6 @@ irqreturn_t hcsr04_isr(int irq, void *dev_id)
 		echo_done = 1;
 		wake_up_interruptible(&my_waitqueue);
 	}
-	// 참고: ktime_get() 함수를 사용하여 현재 시간을 가져올 수 있음
-	// 참고: echo_done를 1로 설정하고 wake_up_interruptible(&my_waitqueue);를 호출하여 대기 중인 프로세스를 깨움
 	return IRQ_HANDLED;
 }
 
