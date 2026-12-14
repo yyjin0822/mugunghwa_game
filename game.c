@@ -21,7 +21,7 @@
 #define MAX_ROUND           5           
 #define MEASURE_MS          60
 #define MS                  1000
-#define FAKE_PERCENT        50
+#define FAKE_PERCENT        30
 
 /* ===== 상태 ===== */
 #define READY    0
