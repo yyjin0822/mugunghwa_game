@@ -1,32 +1,34 @@
 1. 빌드
 make
-dtc -@ -I dts -O dtb -o my-hcsr04.dtbo my-hcsr04-overlay.dts
+dtc -@ -I dts -O dtb -o mugunghwa.dtbo mugunghwa-overlay.dts
 
 2. 실행 방법
-sudo mknod /dev/myhcsr04 c 120 4
-sudo rmmod hcsr04test
-sudo dtoverlay -d . my-hcsr04
-sudo insmod hcsr04test.ko
-sudo ./apptest D 1
-- 실행 결과 예시
+sudo dtoverlay -d . mugunghwa
+sudo insmod mugunghwa.ko
+sudo mknod /dev/mugunghwa c 120 4
+sudo chmod 666 /dev/mugunghwa
+./game
+- dtoverlay가 이미 적용돼 있으면(dtoverlay -l) 첫 줄은 건너뜀
+- mknod는 /dev/mugunghwa가 없을 때만 필요
+- 종료는 Ctrl+C
+
+3. 드라이버 확인
+dmesg | tail
+- 드라이버가 올라갔는지, 거리(distance = ... us)가 찍히는지 확인
+
+4. 실행 결과 예시 (./game)
 --------------------------
-apptest: /dev/myhcsr04 opened
-apptest: call ioctl() with MY_IOCTL_CMD_GET_DIST
-apptest: return value is 0
-apptest: distence is 1756 us (30.275862 cm)
-apptest: /dev/myhcsr04 closed
+시작 키를 누르세요
+(시작 키 GPIO16)
+시작합니다.. 3
+시작합니다.. 2
+시작합니다.. 1
+(노래 재생 → 노래 끝 → 빨간 LED 켜짐, 3초 감시)
+(움직이면 걸림음, 목숨 LED 1개 꺼짐)
+승리!      (노래 중 5cm 이내에서 구출 키 GPIO21)
+패배ㅜ.ㅜ   (목숨 0 또는 5라운드 종료)
 --------------------------
-sudo dmesg | tail
-- 실행 결과 예시
---------------------------
-[  186.035543] devtest: IRQ 187 is enabled
-[  194.172742] devtest: device_open (minor = 4)
-[  194.172780] devtest: device_ioctl (minor = 4)
-[  194.172781] devtest: MY_IOCTL_CMD_GET_DIST
-[  194.172807] devtest: waiting hcsr04 event
-[  194.175012] devtest: hcsr04_isr(): isr_count = 1
-[  194.176772] devtest: hcsr04_isr(): isr_count = 2
-[  194.176774] devtest: distance = 1756 us
-[  194.176779] devtest: awoken!
-[  194.176797] devtest: device_release
---------------------------
+
+5. 정리
+sudo rmmod mugunghwa
+sudo dtoverlay -r mugunghwa
