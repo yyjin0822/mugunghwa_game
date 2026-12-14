@@ -6,7 +6,7 @@ CC := aarch64-linux-gnu-gcc
 
 default:
 	$(MAKE) -C $(KERNELDIR) M=$(PWD) modules
-	$(CC) -Wall -o game game.c
+	$(CC) -Wall -pthread -o game game.c
 
 clean:
 	rm -f *.o *.ko *.mod *.mod.c modules.order Module.symvers

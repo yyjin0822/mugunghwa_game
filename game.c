@@ -15,12 +15,13 @@
 #define DEV_NAME "/dev/mugunghwa"
 #define START_DIST_CM       150
 #define RESCUE_DIST_CM      5
-#define MOVE_LIMIT_CM       5
+#define MOVE_LIMIT_CM       3
 #define TURN_DELAY_MS       300
-#define WATCH_MS            (rand() % 2001 + 2000)
+#define WATCH_MS            3000
 #define MAX_ROUND           5           
 #define MEASURE_MS          60
 #define MS                  1000
+#define FAKE_PERCENT        50
 
 /* ===== 상태 ===== */
 #define READY    0
@@ -35,6 +36,10 @@
 
 #define LED_ON  1
 #define LED_OFF 0
+
+#define LED_WATCH       0
+#define LED_LIFE1       1
+#define LED_LIFE2       2
 
 static int g_state = READY;
 static int g_life = 2;
@@ -54,9 +59,8 @@ static void sigint_handler(int signo) { g_quit = 1; }
 /* ===== 부저로 내는 소리들 ===== */
 struct note { int freq; int ms; };
 static const struct note song[] = {
-    {392,250}, {392,250}, {330,250},
-    {392,250}, {392,250},
-    {330,250}, {392,250}, {440,250}, {392,250}, {330,500},
+    {330,250}, {440,250}, {440,250}, {440,250}, {392,250},
+    {440,250}, {440,250}, {330,250}, {330,250}, {392,500},
 };
 #define SONG_LEN  (sizeof(song) / sizeof(song[0]))
 
@@ -113,8 +117,8 @@ static void *sensor_task(void *arg)
 	}
 
     while (!g_quit) { 
-        int dist;
-        ioctl(sfd, MY_IOCTL_CMD_GET_DIST, &dist);
+        int dist = -1;
+        if (ioctl(sfd, MY_IOCTL_CMD_GET_DIST, &dist) != 0) { dist = -1; }
         pthread_mutex_lock(&g_lock);
         g_dist_cm = dist;
         pthread_mutex_unlock(&g_lock);
@@ -224,18 +228,23 @@ int main(int argc, char *argv[])
 
             if (!print_m) {
                 take_key();
+                g_life = 2;
+                g_round = 0;
+                set_led(fd, LED_WATCH , LED_OFF);
+                set_led(fd, LED_LIFE1 , LED_ON);
+                set_led(fd, LED_LIFE2 , LED_ON);
                 printf("시작 키를 누르세요\n");
                 print_m = 1;
             }
 
             key = take_key();
             if (key == MG_KEY_START) {
-                g_life = 2;
-                g_round = 0;
-                set_led(fd, 0, LED_OFF);
-                set_led(fd, 1, LED_ON);
-                set_led(fd, 2, LED_ON);
                 print_m = 0;
+                for(i=1; i<=3; i++) {
+                    printf("시작합니다.. %d \n", i);
+                    sleep(1);
+                }
+                take_key();
                 g_state = SINGING;
             }
             else {
@@ -245,24 +254,49 @@ int main(int argc, char *argv[])
 
         /* ===== SINGING ===== */
         else if (g_state == SINGING) {
-            int dist,i;
+            int dist, i;
+            int speed = rand() % 60 + 40;
 
-            for(i=0; i<SONG_LEN; i++) {
-                play_note(fd, song[i].freq, song[i].ms);
-                if(take_key() == MG_KEY_RESCUE) {
+            if (rand() % 100 < FAKE_PERCENT) {
+                play_note(fd, song[0].freq, song[0].ms * speed / 100);
+                usleep(20 * MS);
+                play_note(fd, song[1].freq, song[1].ms * speed / 100);
+                set_led(fd, LED_WATCH, LED_ON);
+                usleep((rand() % 601 + 1000) * MS);
+                set_led(fd, LED_WATCH, LED_OFF);
+                usleep(300 * MS);
+            }
+
+            for (i = 0; i < SONG_LEN; i++) {
+                if (g_round >= MAX_ROUND - 2) {
+                    set_led(fd, LED_WATCH, (i % 2 == 0) ? LED_ON : LED_OFF);
+                }
+                play_note(fd, song[i].freq, song[i].ms * speed / 100);
+                usleep(20 * MS);
+                if (take_key() == MG_KEY_RESCUE) {
                     dist = get_dist();
-                    if(dist > 0 && dist <= RESCUE_DIST_CM) { 
+                    if (dist > 0 && dist <= RESCUE_DIST_CM) {
                         g_state = WIN;
                         break;
                     }
                 }
             }
-            if(g_state != WIN) { g_state = TURNING; }
+            set_led(fd, LED_WATCH, LED_OFF);
+            if (g_state != WIN) { 
+                if (g_round >= MAX_ROUND - 1) { 
+                    sleep(1);
+                    for (i = 0; i < 3; i++) {
+                        set_led(fd, i, LED_OFF);
+                    }
+                    g_state = LOSE; 
+                }
+                else { g_state = TURNING; }
+            }
         }
 
         /* ===== TURNING ===== */
         else if (g_state == TURNING) {
-            set_led(fd, 0, LED_ON);
+            set_led(fd, LED_WATCH , LED_ON);
             usleep(TURN_DELAY_MS * MS);
             g_base_cm = get_dist();
             g_state = WATCHING;
@@ -279,7 +313,6 @@ int main(int argc, char *argv[])
                 usleep(MEASURE_MS * MS);
                 spend += MEASURE_MS;
                 dist = get_dist();
-
                 if(dist >= 0 && abs(dist-g_base_cm) > MOVE_LIMIT_CM) { 
                     moved = 1; 
                 }
@@ -292,7 +325,7 @@ int main(int argc, char *argv[])
                 }
                 g_round++;
                 take_key();
-                set_led(fd, 0, LED_OFF);
+                set_led(fd, LED_WATCH , LED_OFF);
                 if(g_life <= 0 || g_round >= MAX_ROUND){
                     g_state = LOSE;
                 }
@@ -301,9 +334,19 @@ int main(int argc, char *argv[])
 
         /* ===== WIN ===== */
         else if (g_state == WIN) {
+            int i,j;
             printf("승리!\n");
             kill(child_pid, SIGNAL_WIN);
-            sleep(3);
+            for (j = 0; j < 15 && !g_quit; j++) {
+                for (i = 0; i < 3; i++) {
+                    set_led(fd, i, LED_ON);
+                    usleep(100 * MS);
+                }
+                for (i = 0; i < 3; i++) {
+                    set_led(fd, i, LED_OFF);
+                    usleep(100 * MS);
+                }
+            }
             g_state = READY;
         }
 
