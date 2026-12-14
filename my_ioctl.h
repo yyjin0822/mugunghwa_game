@@ -1,0 +1,12 @@
+#include <linux/ioctl.h>
+
+#define MY_IOCTL_MAGIC 'k'
+
+#define MY_IOCTL_CMD_LED_ON     _IOW(MY_IOCTL_MAGIC, 4, int)
+#define MY_IOCTL_CMD_LED_OFF    _IOW(MY_IOCTL_MAGIC, 5, int)
+#define MY_IOCTL_CMD_BUZZER_ON  _IOW(MY_IOCTL_MAGIC, 8, int)
+#define MY_IOCTL_CMD_BUZZER_OFF _IO(MY_IOCTL_MAGIC, 9)
+#define MY_IOCTL_CMD_GET_DIST   _IOR(MY_IOCTL_MAGIC, 10, int)
+#define MY_IOCTL_CMD_WAIT_KEY   _IOR(MY_IOCTL_MAGIC, 11, int)
+#define MG_KEY_START   0
+#define MG_KEY_RESCUE  1
