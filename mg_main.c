@@ -1,19 +1,4 @@
-#include <linux/init.h>
-#include <linux/module.h>
-#include <linux/types.h>
-#include <linux/fs.h>
-#include <linux/cdev.h>
-#include <linux/errno.h>
-#include <linux/uaccess.h>
-#include <linux/delay.h>
-#include <linux/ioport.h>
-#include <asm/io.h>
-#include <linux/interrupt.h>
-#include <linux/gpio.h>
-#include <linux/pwm.h>
-#include <linux/semaphore.h>
-
-#include "my_ioctl.h"
+#include "mg.h"
 
 #define MAX_BUF 26
 
@@ -23,55 +8,20 @@ static unsigned int device_minor_count = 1;
 static dev_t devt;
 static struct cdev *my_cdev;
 
-#define RP1_PERI_BASE		0x1f00000000UL
-#define TRIG_GPIO			27
-#define BUZZER_GPIO			18
-#define LED_WATCH_GPIO		17
-#define LED_LIFE1_GPIO		22
-#define LED_LIFE2_GPIO		5
-#define KEY_START_GPIO		16
-#define KEY_RESCUE_GPIO		21
-
-
-/* IO_BANK0 */
-#define IO_PHY_BASE		(RP1_PERI_BASE + 0xd0000)
-#define IO_PHY_SIZE		0x100
-#define IO_GPIOn_CTRL(n)	(0x004 + (n) * 8)
-
-/* SYS_RIO0 */
-#define RIO_PHY_BASE		(RP1_PERI_BASE + 0xe0000)
-#define RIO_PHY_SIZE		0x4000
-#define RIO_SET_OUT		0x2000
-#define RIO_SET_OE		0x2004
-#define RIO_CLR_OUT		0x3000
-#define RIO_CLR_OE		0x3004
-
-/* PADS_BANK0 */
-#define PADS_PHY_BASE		(RP1_PERI_BASE + 0xf0000)
-#define PADS_PHY_SIZE		0x100
-#define PADS_GPIOn(n)		(0x04 + (n) * 4)
-
 #define CONF_REQUEST_MEM_REGION_EN 0
 
-static volatile unsigned long io_base;
-static volatile unsigned long rio_base;
-static volatile unsigned long pads_base;
+volatile unsigned long io_base;
+volatile unsigned long rio_base;
+volatile unsigned long pads_base;
 #if CONF_REQUEST_MEM_REGION_EN
 static struct resource *io_mem;
 static struct resource *rio_mem;
 static struct resource *pads_mem;
 #endif
 
-#define GPIO_BASE 569
-#define GPIO_ECHO 20 
 int irq_echo;
 
-#include <linux/platform_device.h>
 #define DEVICE_NAME "mugunghwa"
-
-#include <linux/version.h>
-#include <linux/mod_devicetable.h>
-#include <linux/property.h>
 
 static resource_size_t io_phy_base;
 static resource_size_t io_phy_size;
@@ -80,103 +30,6 @@ static resource_size_t rio_phy_size;
 static resource_size_t pads_phy_base;
 static resource_size_t pads_phy_size;
 static int irq;
-
-#include <linux/sched.h>
-#include <linux/wait.h>
-static DECLARE_WAIT_QUEUE_HEAD(my_waitqueue);
-static int echo_done;
-static int echo_edge_count;
-static int dist_us;
-static int dist_cm;
-
-static int irq_start, irq_rescue;
-static int pressed_key;
-
-static struct pwm_device *buzzer_pwm;
-
-DEFINE_SEMAPHORE(key_sem, 0);
-
-/* ===== 초음파센서 ===== */
-static void hcsr04_init(void)
-{
-	iowrite32((0x1 << TRIG_GPIO), (void *)(rio_base + RIO_CLR_OUT));
-	iowrite32((0x1 << TRIG_GPIO), (void *)(rio_base + RIO_SET_OE));
-	iowrite32((ioread32((void *)(io_base + IO_GPIOn_CTRL(TRIG_GPIO))) & ~((0xf << 12) | (0x1f << 0))) | (0x5 << 0), (void *)(io_base + IO_GPIOn_CTRL(TRIG_GPIO)));
-	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(TRIG_GPIO))) & ~(0x1 << 7)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(TRIG_GPIO)));
-}
-
-static void hcsr04_trig_high(void)
-{
-	iowrite32((0x1 << TRIG_GPIO), (void *)(rio_base + RIO_SET_OUT));
-}
-
-static void hcsr04_trig_low(void)
-{
-	iowrite32((0x1 << TRIG_GPIO), (void *)(rio_base + RIO_CLR_OUT));
-}
-
-static void hcsr04_interrupt_init(void)
-{
-	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(GPIO_ECHO))) & ~(0x3 << 2)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(GPIO_ECHO)));
-}
-
-/* ===== led ===== */
-static const int led_gpio[3] = { LED_WATCH_GPIO, LED_LIFE1_GPIO, LED_LIFE2_GPIO };
-
-static void led_init(int gpio)
-{
-	iowrite32((0x1 << gpio), (void *)(rio_base + RIO_CLR_OUT));
-	iowrite32((0x1 << gpio), (void *)(rio_base + RIO_SET_OE));
-	iowrite32((ioread32((void *)(io_base + IO_GPIOn_CTRL(gpio))) & ~((0xf << 12) | (0x1f << 0))) | (0x5 << 0), (void *)(io_base + IO_GPIOn_CTRL(gpio)));
-	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(gpio))) & ~(0x1 << 7)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(gpio)));
-}
-
-static void led_on(int gpio)
-{
-	iowrite32((0x1 << gpio), (void *)(rio_base + RIO_SET_OUT));
-}
-
-static void led_off(int gpio)
-{
-	iowrite32((0x1 << gpio), (void *)(rio_base + RIO_CLR_OUT));
-}
-
-/* ===== Key ===== */
-static void start_key_interrupt_init(void)
-{
-	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(KEY_START_GPIO))) & ~(0x3 << 2)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(KEY_START_GPIO)));
-}
-static void rescue_key_interrupt_init(void)
-{
-	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(KEY_RESCUE_GPIO))) & ~(0x3 << 2)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(KEY_RESCUE_GPIO)));
-}
-
-/* ===== 부저 ===== */
-static int buzzer_on(int freq)
-{
-	struct pwm_state state;
-
-	if(freq <= 0) {
-		return -EINVAL;
-	}
-
-	pwm_init_state(buzzer_pwm, &state);
-	state.period = NSEC_PER_SEC / freq;
-	state.duty_cycle = state.period / 2;
-	state.enabled = true;
-
-	return pwm_apply_might_sleep(buzzer_pwm, &state);
-}
-
-static void buzzer_off(void)
-{
-	struct pwm_state state;
-
-	pwm_init_state(buzzer_pwm, &state);
-	state.duty_cycle = 0;
-	state.enabled = false;
-	pwm_apply_might_sleep(buzzer_pwm, &state);
-}
 
 /* ===== ioctl ===== */
 static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
@@ -201,7 +54,7 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				led_off(led_gpio[data]);
 			}
 			break;
-		
+
 		case MY_IOCTL_CMD_BUZZER_ON:
 			if(copy_from_user(&data, (int *)arg, sizeof(int))) {
 				return -EFAULT;
@@ -237,14 +90,14 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			}
 
 			break;
-		
+
 		case MY_IOCTL_CMD_WAIT_KEY:
 			for(;;) { if(down_trylock(&key_sem) != 0) break; }
-			
+
     		if (down_interruptible(&key_sem))  {
 				return -ERESTARTSYS;
 			}
-        		
+
     		if (copy_to_user((int *)arg, &pressed_key, sizeof(int))) {
 				return -EFAULT;
 			}
@@ -292,50 +145,6 @@ static const struct file_operations my_fops = {
 	.write = device_write,
 	.unlocked_ioctl = device_ioctl,
 };
-
-static ktime_t start_time, end_time;
-irqreturn_t hcsr04_isr(int irq, void *dev_id)
-{
-	echo_edge_count ++; 
-
-	if(echo_edge_count == 1) { 
-		start_time = ktime_get() / 1000;
-		printk("devtest: %lld\n", start_time );
-		printk("devtest: %s: echo_edge_count = %d\n", __FUNCTION__, echo_edge_count );
-	}
-	else {
-		printk("devtest: %s: echo_edge_count = %d\n", __FUNCTION__, echo_edge_count );
-		end_time = ktime_get() / 1000;
-		dist_us = end_time - start_time;
-		printk("devtest: %s: distance = %d\n", __FUNCTION__, dist_us );
-
-		echo_done = 1;
-		wake_up_interruptible(&my_waitqueue);
-	}
-	return IRQ_HANDLED;
-}
-
-irqreturn_t key_isr(int irq, void *dev_id)
-{	
-	return IRQ_WAKE_THREAD;
-}
-
-irqreturn_t key_thread_fn(int irq, void *dev_id)
-{
-    if (irq == irq_start) {
-		pressed_key = MG_KEY_START;
-	}
-    else {
-		pressed_key = MG_KEY_RESCUE;
-	}
-
-	printk("devtest: key %d\n", pressed_key);
-    up(&key_sem);
-
-    return IRQ_HANDLED;
-}
-
-
 
 static const struct of_device_id my_hcsr04_of_match[] = {
 	{ .compatible = "my-hcsr04", },
@@ -473,7 +282,7 @@ static int driver_probe(struct platform_device *pdev)
     	goto err_rescue;
 	}
 
-	{ 
+	{
 		struct device *dev = &pdev->dev;
 
 		buzzer_pwm = pwm_get(dev, NULL);

@@ -1,4 +1,5 @@
-obj-m := mg_main.o
+obj-m := mugunghwa.o
+mugunghwa-objs := mg_main.o mg_led.o mg_hcsr04.o mg_key.o mg_buzzer.o
 
 KERNELDIR := /lib/modules/$(shell uname -r)/build
 PWD := $(shell pwd)
